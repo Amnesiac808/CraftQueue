@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: CraftQueue
-## Notes: A crafting window with a queue. Line up different things to make, see what you still need, and find out where to get the recipes you don't know yet.
+## Notes: Queue up different recipes and craft them one after another. Also shows what you still need and where to get the recipes you haven't learned.
 ## Author: amnesiac808
 ## Version: 2.10.1
 ## X-License: MIT
