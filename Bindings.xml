@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="CRAFTQUEUE_GO" header="CRAFTQUEUE" category="ADDONS">
+		CraftQueue.Go()
+	</Binding>
+</Bindings>
