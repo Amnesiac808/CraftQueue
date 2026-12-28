@@ -2,8 +2,10 @@
 ## Title: CraftQueue
 ## Notes: Queue up different recipes and craft them one after another. Also shows what you still need and where to get the recipes you haven't learned.
 ## Author: amnesiac808
-## Version: 2.10.1
+## Version: 2.10.2
 ## X-License: MIT
+## X-Curse-Project-ID: 1912243
+## X-Wago-ID: kNMWWqKz
 ## OptionalDeps: EllesmereUI, AuctionMaster
 ## IconTexture: Interface\Icons\INV_Scroll_03
 ## SavedVariables: CraftQueueDB

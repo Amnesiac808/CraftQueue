@@ -1,3 +1,7 @@
+## 2.10.2
+
+The first version on CurseForge and Wago. Nothing in the addon works differently from 2.10.1.
+
 ## 2.10.1
 
 This is the first public version of CraftQueue.
