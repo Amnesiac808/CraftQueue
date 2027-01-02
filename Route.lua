@@ -124,11 +124,11 @@ function Route.Add(r)
 	if not r or r.learned or Route.Has(r.id) then
 		return
 	elseif not Best(r.id)[1] then
-		return Queue.Say("There's no known place to get " .. r.name .. ".")
+		return Queue.Say("No known source for " .. r.name .. ".")
 	end
 	local list = Route.List()
 	list[#list + 1] = { id = r.id, name = r.name, icon = r.icon, prof = Data.prof, profName = Data.profName }
-	Queue.Say(r.name .. " is on your route. Add more if you like.")
+	Queue.Say(r.name .. " is on your route.")
 	return true
 end
 
@@ -409,7 +409,7 @@ function Route.Way(stops, stop)
 			end
 		end
 		if #before > 0 then
-			lines[#lines + 1] = "Do first: " .. table.concat(before, ", ", 1, math.min(#before, 4)) .. (#before > 4 and " and " .. #before - 4 .. " more" or "")
+			lines[#lines + 1] = (#before > 1 and "Do these first: " or "Do this first: ") .. table.concat(before, ", ", 1, math.min(#before, 4)) .. (#before > 4 and " and " .. #before - 4 .. " more" or "")
 		end
 	end
 	return lines
@@ -549,7 +549,7 @@ local function QuestSteps(guide, id, nextGiver, note, door)
 		arrow, new = Go(guide, to[2], to[3], to[4])
 	end
 	Step(guide, Put({}, arrow, (".turnin %d>>Hand in %s%s"):format(id, name, who and " to " .. Friend(who) .. (where and " in " .. Plain(where) or "")
-		or ". I don't know who takes it: your quest log says"), new, who and ".target " .. Plain(who)))
+		or ". Your quest log says who to"), new, who and ".target " .. Plain(who)))
 end
 
 -- One stop. RestedXP ticks a recipe item off once it's in your bags and a trainer's recipe once you know it.
@@ -571,7 +571,7 @@ local function StopSteps(guide, stop)
 		if from.item and ns.Money then
 			price, at = ns.Money.Each(from.item)
 		end
-		guide.first = (">>|cRXP_LOOT_%s|r: check the auction house before you set off. It can be traded, so you may not need the %s%s"):format(
+		guide.first = (">>|cRXP_LOOT_%s|r: check the auction house first. You may not need the %s%s"):format(
 			Plain(entry.name), #chain > 0 and "quest" or "trip", at == "ah" and " (about " .. Plain(ns.Money.Text(price)) .. ")" or "")
 	end
 	if #chain > 0 then
@@ -587,13 +587,13 @@ local function StopSteps(guide, stop)
 	local say, tag
 	if kind == "T" then
 		say = name and ("Talk to %s%s"):format(Friend(name), at)
-			or ("Go to any %s trainer. A city guard can show you one"):format(Plain(entry.profName))
+			or ("Go to any %s trainer. City guards know where"):format(Plain(entry.profName))
 		tag = name and ".target " .. name
 	elseif kind == "V" and name then
 		say, tag = ("Buy it from %s%s"):format(Friend(name), at), place and ".target " .. name or nil
 	elseif kind == "Q" then
 		local quest, giver = (name or ""):match("^(.*) %((.-)%)$")
-		say = (src[8] and Done(src[8]) and "You've done its quest, |cRXP_PICK_%s|r%s%s. It can't be done again"
+		say = (src[8] and Done(src[8]) and "You've already done its quest, |cRXP_PICK_%s|r%s%s"
 			or "Do the quest |cRXP_PICK_%s|r%s%s"):format(quest or name or "", giver and ", from " .. giver or "", at)
 		tag = giver and ".target " .. giver
 	elseif kind == "A" then
@@ -679,12 +679,12 @@ end
 
 function Route.Unsend()
 	if InCombatLockdown() then
-		return Queue.Say("Not in combat. Try again after the fight.")
+		return Queue.Say("Can't do that in combat.")
 	end
 	local rxp = Inside()
 	Queue.Mine().guide = nil -- or it would be back at the next login
 	local gone = rxp and TakeOut(rxp)
-	Queue.Say(gone and "Your route is out of RestedXP. It's still here if you want it again." or "Your route will be out of RestedXP after a /reload.")
+	Queue.Say(gone and "Removed from RestedXP." or "Type /reload to finish removing it.")
 end
 
 function Route.Clear()
@@ -698,11 +698,11 @@ end
 -- A new name each time, or RestedXP would start a changed route in the middle. The one before it goes.
 function Route.Send()
 	if not Route.HasRestedXP() then
-		return Queue.Say("That needs the RestedXP Guides addon.")
+		return Queue.Say("Needs the RestedXP Guides addon.")
 	elseif #Route.List() == 0 then
 		return Queue.Say("There's nothing on your route.")
 	elseif InCombatLockdown() then
-		return Queue.Say("Not in combat. Try again after the fight.")
+		return Queue.Say("Can't do that in combat.")
 	end
 	local mine = Queue.Mine()
 	local name = "Recipes " .. date("%d %b %H:%M:%S")

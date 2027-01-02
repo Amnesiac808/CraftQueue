@@ -36,6 +36,32 @@ function Data.Recipe(id)
 	return f
 end
 
+-- Cast on an item, yours or one in the trade window.
+function Data.IsEnchant(id)
+	return Data.Recipe(id).kind == Enum.TradeskillRecipeType.Enchant
+end
+
+-- What you have that an enchant can go on, as the game sees it: worn first. { guid, at = its place, name, icon, worn, quality }
+function Data.Targets(id)
+	local list = {}
+	for _, guid in ipairs(C_TradeSkillUI.GetEnchantItems and C_TradeSkillUI.GetEnchantItems(id) or {}) do
+		local at = C_Item.GetItemLocation(guid)
+		if at and C_Item.DoesItemExist(at) then
+			list[#list + 1] = { guid = guid, at = at, name = C_Item.GetItemName(at) or "...", icon = C_Item.GetItemIcon(at),
+				worn = at:IsEquipmentSlot(), quality = C_Item.GetItemQuality(at) }
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.worn ~= b.worn then
+			return a.worn
+		elseif a.name ~= b.name then
+			return a.name < b.name
+		end
+		return a.guid < b.guid
+	end)
+	return list
+end
+
 -- Only things made for your bags can be queued: an enchant or a salvage needs an item picked each time.
 function Data.Queueable(id)
 	local kind = Data.Recipe(id).kind

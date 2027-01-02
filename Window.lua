@@ -57,6 +57,73 @@ local function LinkClick(link)
 	return link and IsModifiedClick() and HandleModifiedItemClick(link) or false
 end
 
+-- The game's own link for a recipe, as its window gives it.
+local function RecipeLink(r)
+	local link = r and r.id and C_TradeSkillUI.GetRecipeLink and C_TradeSkillUI.GetRecipeLink(r.id)
+	return link or r and r.link
+end
+
+-- Puts something in the chat box you're typing in. An addon that opens the box itself can break chat later on, so without
+-- one it waits for you to open it.
+local held, heldAt
+local function PutInChat(text, note)
+	local search = not ChatFrameUtil.GetActiveWindow() and AuctionHouseFrame and AuctionHouseFrame:IsVisible() -- takes links too
+	if not search and ChatFrameUtil.InsertLink(text) then
+		held = nil
+		return Queue.Say("It's in the chat box." .. (note and " " .. note or ""))
+	end
+	held, heldAt = text, GetTime()
+	Queue.Say("Press Enter to put it in chat." .. (note and " " .. note or ""))
+end
+if ChatFrameUtil.ActivateChat then
+	hooksecurefunc(ChatFrameUtil, "ActivateChat", function()
+		if held then
+			C_Timer.After(0.05, function() -- once the game has emptied the box
+				local text = held
+				held = nil
+				if text and GetTime() - heldAt < 60 then
+					ChatFrameUtil.InsertLink(text)
+				end
+			end)
+		end
+	end)
+end
+
+-- "recipe": the picked one. "prof": the whole profession, which the game only gives while it's open. That link has no recipes in it: the game asks for them when someone clicks it, and often gets no answer.
+local function LinkInChat(what)
+	if what == "recipe" then
+		local link = RecipeLink(picked)
+		if not link then
+			return Queue.Say("Pick a recipe first.")
+		end
+		return PutInChat(link)
+	elseif not ns.isOpen then
+		return Queue.Say(("Open %s first."):format(Data.profName or "it"))
+	end
+	local can = C_TradeSkillUI.CanTradeSkillListLink
+	local link = (not can or can()) and C_TradeSkillUI.GetTradeSkillListLink and C_TradeSkillUI.GetTradeSkillListLink()
+	if not link then
+		return Queue.Say(("The game won't link %s. Link one recipe instead."):format(Data.profName or "this"))
+	end
+	PutInChat(link, "It might not open for everyone.")
+end
+
+-- Clicking a whole profession's link in chat often does nothing at all. This says so, and notes it in the log.
+hooksecurefunc("SetItemRef", function(link)
+	local id = not (issecretvalue and issecretvalue(link)) and type(link) == "string" and link:match("^trade:([^:]+):")
+	if not id then
+		return
+	end
+	local mine = id == UnitGUID("player")
+	C_Timer.After(3, function()
+		local opened = ns.isOpen and (mine or Data.NotYours())
+		Queue.Log("link", mine and "mine" or "theirs", link, opened and "opened" or "didn't open")
+		if not opened then
+			print("CraftQueue: that profession didn't open. Ask for a link to one recipe.")
+		end
+	end)
+end)
+
 -- A scrolling list. make(row) builds a row's parts; fill(row, thing, index) puts something in it.
 local function List(parent, width, height, rowHeight, make, fill)
 	local list = CreateFrame("Frame", nil, parent)
@@ -196,7 +263,7 @@ local function DrawRecipes()
 		x = x + b:GetWidth() + 4
 	end
 	local old = best and best.at and time() - best.at > OLD
-	win.source:SetText(not best and "" or not best.site and "Going by " .. (Money.Ready() or "your price addon") .. "'s prices"
+	win.source:SetText(not best and "" or not best.site and "Using " .. (Money.Ready() or "your price addon") .. "'s prices"
 		or old and "Your site's prices, " .. math.floor((time() - best.at) / 3600 + 0.5) .. " hours old"
 		or "Your site's prices" .. (best.at and " from " .. date("%H:%M", best.at) or ""))
 	local tone = old and C.amber or C.muted
@@ -265,7 +332,7 @@ local function MakeRecipeRow(row)
 			ns.db.folded[Data.prof] = ns.db.folded[Data.prof] or {}
 			ns.db.folded[Data.prof][t.head] = not ns.db.folded[Data.prof][t.head] or nil
 			DrawRecipes()
-		elseif not LinkClick(t.link) then
+		elseif not LinkClick(RecipeLink(t)) then
 			Pick(t)
 		end
 	end)
@@ -514,8 +581,8 @@ local function DrawPlaces(r, slots, money)
 		row:SetShown(src ~= nil)
 	end
 	win.morePlaces:SetText(
-		not from and "" or not ns.Sources and "Quit the game and start it again to load this list."
-			or #list == 0 and "No known source on Forever yet."
+		not from and "" or not ns.Sources and "Restart the game to load this list."
+			or #list == 0 and "No known source yet."
 			or #list > room and ("And %d more places."):format(#list - room) or ""
 	)
 	win.morePlaces:ClearAllPoints()
@@ -549,7 +616,7 @@ local function DrawMoney(r)
 		rows = {
 			{ "Materials", Money.Text(e.cost) },
 			{ (e.makes or 1) > 1 and "Post each at" or "Post it at", Money.Text(e.postAt) },
-			{ "Profit, after the 5% cut", Money.Text(e.profit), COLORS[2] },
+			{ "Profit, after 5% cut", Money.Text(e.profit), COLORS[2] },
 		}
 		if e.sellThrough then
 			rows[4] = { "Listings that sell", ("%d%%"):format(e.sellThrough) }
@@ -559,7 +626,7 @@ local function DrawMoney(r)
 		rows[1] = { "Materials", cost and Money.Text(cost) or "No price for " .. (without and Data.ItemName(without) or "them") }
 		local brings, how = Money.Brings(r.id)
 		if brings then
-			rows[2] = { how == "ah" and "Sells for, after the 5% cut" or "A vendor pays", Money.Text(brings) }
+			rows[2] = { how == "ah" and "Sells for, after 5% cut" or "A vendor pays", Money.Text(brings) }
 			if cost then
 				rows[3] = { brings >= cost and "Profit" or "Loss", Money.Text(math.abs(brings - cost)), brings >= cost and COLORS[2] or C.bad }
 			end
@@ -568,7 +635,7 @@ local function DrawMoney(r)
 		end
 		local up = Money.SkillUp(r)
 		if up then
-			rows[#rows + 1] = { "Each skill-up, about", Money.Text(up) }
+			rows[#rows + 1] = { "Cost per skill-up", Money.Text(up) }
 		end
 	end
 	local base = r and r.learned and TOP + 470 or H - PAD - 8
@@ -587,11 +654,80 @@ local function DrawMoney(r)
 	return #rows * 16
 end
 
+-- Your items the picked enchant can go on, over its materials.
+local function MakeItemRow(row)
+	row.icon = row:CreateTexture(nil, "ARTWORK")
+	row.icon:SetSize(24, 24)
+	row.icon:SetPoint("LEFT", 6, 0)
+	row.where = Style.Text(row, Style.SMALL, C.muted)
+	row.where:SetPoint("RIGHT", -8, 0)
+	row.name = Style.Text(row, Style.BODY)
+	row.name:SetPoint("LEFT", 38, 0)
+	row.name:SetPoint("RIGHT", row.where, "LEFT", -8, 0)
+	row.name:SetJustifyH("LEFT")
+	row.name:SetWordWrap(false)
+	row:SetScript("OnClick", function(self)
+		Queue.Enchant(picked, self.thing) -- before touching the window, or the game blocks it
+		win.items:Hide()
+	end)
+	row:SetScript("OnEnter", function(self) -- shows an enchant that's already on it
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetItemByGUID(self.thing.guid)
+		GameTooltip:Show()
+	end)
+	row:SetScript("OnLeave", GameTooltip_Hide)
+end
+local function FillItemRow(row, item)
+	row.icon:SetTexture(item.icon)
+	row.name:SetText(item.name)
+	local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[item.quality]
+	row.name:SetTextColor(c and c.r or C.text[1], c and c.g or C.text[2], c and c.b or C.text[3])
+	row.where:SetText(item.worn and "worn" or "in bags")
+end
+local function MakeItems(low)
+	local top = TOP + 120
+	local f = CreateFrame("Frame", nil, win)
+	f:SetFrameStrata("HIGH")
+	f:EnableMouse(true)
+	f:SetSize(MID_W - 16, low - 6 - top)
+	f:SetPoint("TOPLEFT", win, "TOPLEFT", MID_X + 8, -top)
+	Style.Pop(f)
+	f.title = Style.Text(f, Style.BODY)
+	f.title:SetPoint("TOPLEFT", 10, -10)
+	f.title:SetText("Pick an item")
+	f.done = Style.Link(f, "Close")
+	f.done:SetPoint("TOPRIGHT", -4, -6)
+	f.done:SetScript("OnClick", function() f:Hide() end)
+	f.list = List(f, MID_W - 32, 32 * 9 + 20, 32, MakeItemRow, FillItemRow)
+	f.list:SetPoint("TOPLEFT", 8, -32)
+	f.other = Style.NewButton(f, "Click an item in the game instead", MID_W - 32, 32)
+	f.other:SetPoint("BOTTOMLEFT", 8, 8)
+	Tip(f.other, "Click an item in the game", "In your bags, on your character or in a trade.")
+	f.other:SetScript("OnClick", function()
+		Queue.Enchant(picked)
+		f:Hide()
+	end)
+	f:Hide()
+	return f
+end
+local function OnEnchantClick()
+	if win.items:IsShown() then
+		return win.items:Hide()
+	end
+	local items = not Queue.TradeItem() and Data.Targets(picked.id) or {}
+	if #items == 0 then -- theirs, or the game's own way: a click on the item
+		return Queue.Enchant(picked)
+	end
+	win.items.recipe, win.items.list.offset = picked.id, 0
+	win.items.list:Show_(items)
+	win.items:Show()
+end
+
 local function DrawPicked()
 	local r = picked
 	local f = r and Data.Recipe(r.id)
 	win.icon:SetShown(r ~= nil)
-	win.name:SetText(r and r.name or "Pick a recipe on the left.")
+	win.name:SetText(r and r.name or "Pick a recipe.")
 	win.matsHead:SetShown(r ~= nil)
 	local queueable = r and Data.Queueable(r.id)
 	local lines, lacking = {}, false
@@ -657,7 +793,20 @@ local function DrawPicked()
 	end
 	win.add:Look("quiet", "Add to queue", add)
 	win.addAll:Look(nil, can > 0 and "Add all (" .. can .. ")" or "Add all", can > 0)
-	win.game:SetShown(r ~= nil and r.learned and not queueable)
+	local enchant = r ~= nil and r.learned and Data.IsEnchant(r.id) or false
+	win.enchant:SetShown(enchant)
+	if enchant then
+		local can = Data.Craftable(r.id) > 0
+		if win.items:IsShown() then
+			local items = can and win.items.recipe == r.id and not Queue.TradeItem() and Data.Targets(r.id) or {}
+			win.items.list:Show_(items)
+			win.items:SetShown(#items > 0)
+		end
+		win.enchant:Look("quiet", Queue.TradeItem() and "Enchant their item" or "Enchant an item", can)
+	else
+		win.items:Hide()
+	end
+	win.game:SetShown(r ~= nil and r.learned and not queueable and not enchant)
 end
 
 ----------------------------------------------------------------------------
@@ -742,7 +891,7 @@ local function MakeShortRow(row)
 		ItemTip(self, self.thing.id)
 		local each, how = Money.Each(self.thing.id)
 		if each then
-			GameTooltip:AddLine((how == "vendor" and "A vendor sells them for %s each" or "About %s each at the auction house"):format(Money.Text(each)), 1, 0.82, 0)
+			GameTooltip:AddLine((how == "vendor" and "%s each at a vendor" or "About %s each at auction"):format(Money.Text(each)), 1, 0.82, 0)
 			GameTooltip:Show()
 		end
 	end)
@@ -787,8 +936,8 @@ local function DrawQueue()
 	end
 	local sum, unknown = Money.Total(buy)
 	win.share:SetShown(#short > 0)
-	if #short == 0 then
-		win.shares:Hide()
+	if #short == 0 and win.copy then
+		win.copy:Hide()
 	end
 	win.total:SetText((sum or 0) > 0 and "About " .. Money.Text(sum) .. (unknown > 0 and (", %d without a price"):format(unknown) or " to buy") or "")
 	win.status:SetText(Queue.status)
@@ -806,7 +955,7 @@ local function DrawQueue()
 	end
 	if not ns.isOpen then
 		local dead = UnitIsDeadOrGhost("player")
-		win.status:SetText(dead and "You're dead. You can look, but not craft." or "")
+		win.status:SetText(dead and "You're dead." or "")
 		win.go:Look(not dead and "go" or nil, dead and "Craft" or "Open " .. (Data.profName or "it"), not dead)
 	elseif run then
 		win.go:Look(nil, "Crafting", false)
@@ -823,7 +972,7 @@ function OpenTab(b)
 	if b.prof == Data.prof and ns.isOpen then
 		return
 	elseif Queue.Running() then
-		return Queue.Say("Stop crafting before you change profession.")
+		return Queue.Say("Stop crafting first.")
 	end
 	CastSpellByName(b.spell)
 end
@@ -874,6 +1023,7 @@ local function DrawTabs()
 	win.prof:ClearAllPoints()
 	win.prof:SetPoint("LEFT", win, "TOPLEFT", PAD + i * 44 + 4, -54)
 	win.prof:SetText((Data.profName or "") .. (level and ("  |cff94949e%d / %d|r"):format(level, most) or ""))
+	win.links.items[2]:SetText("All of " .. (Data.profName or "it"))
 end
 
 function ns.Place()
@@ -905,8 +1055,9 @@ local function Head(text, x, y)
 	return fs
 end
 
--- Text to copy, over the queue. The game can't put anything on the clipboard itself, so the keys do it.
-local function ShowCopy(text, way)
+-- The shopping list, over the queue: as text to copy, or as what an auction addon's search box takes. The game can't put
+-- anything on the clipboard itself, so the keys do it.
+local function ShowList(way)
 	local f = win.copy
 	if not f then
 		f = CreateFrame("Frame", nil, win)
@@ -917,18 +1068,39 @@ local function ShowCopy(text, way)
 		f:SetPoint("TOPLEFT", win, "TOPLEFT", RIGHT_X, -TOP)
 		f:SetClipsChildren(true)
 		Style.Pop(f)
+		f.done = Style.Link(f, "Close")
+		f.done:SetPoint("TOPRIGHT", -4, -6)
+		f.done:SetScript("OnClick", function() f:Hide() end)
+		local ways = { { "list", "Text" } }
+		if AuxForeverAPI or C_AddOns.IsAddOnLoaded("auxForever") then
+			ways[#ways + 1] = { "aux", "aux" }
+		end
+		if TSM_API then
+			ways[#ways + 1] = { "tsm", "TSM" }
+		end
+		if Queue.HasAuctionator() then
+			ways[#ways + 1] = { "auctionator", "Auctionator" }
+		end
+		f.ways = {}
+		local x = 10
+		for i, w in ipairs(ways) do
+			local width = w[1] == "auctionator" and 84 or 44
+			local b = Style.GoButton(f, width, 22, Style.SMALL)
+			b:SetPoint("TOPLEFT", x, -8)
+			b:SetScript("OnClick", function() ShowList(w[1]) end)
+			b.way, b.label = w[1], w[2]
+			x = x + width + 4
+			f.ways[i] = b
+		end
 		f.say = Style.Text(f, Style.SMALL, C.muted)
-		f.say:SetPoint("TOPLEFT", 10, -10)
-		f.say:SetWidth(RIGHT_W - 70)
+		f.say:SetPoint("TOPLEFT", 10, -36)
+		f.say:SetWidth(RIGHT_W - 20)
 		f.say:SetJustifyH("LEFT")
 		f.say:SetWordWrap(true)
-		f.done = Style.Link(f, "Close")
-		f.done:SetPoint("TOPRIGHT", -4, -4)
-		f.done:SetScript("OnClick", function() f:Hide() end)
-		f.box = Style.Input(f, RIGHT_W - 20, 40 * 7 - 48)
+		f.box = Style.Input(f, RIGHT_W - 20, 40 * 7 - 78)
 		f.box:SetMultiLine(true)
 		f.box:SetTextInsets(8, 8, 8, 8)
-		f.box:SetPoint("TOPLEFT", 10, -44)
+		f.box:SetPoint("TOPLEFT", 10, -72)
 		f.box:SetScript("OnEscapePressed", function() f:Hide() end)
 		f.box:SetScript("OnTextChanged", function(self, typed) -- it's only there to be copied
 			if typed then
@@ -937,11 +1109,22 @@ local function ShowCopy(text, way)
 			end
 		end)
 	end
-	f.text = text
-	f.say:SetText(("Press %s to copy it.%s"):format(IsMacClient and IsMacClient() and "Cmd-C" or "Ctrl-C",
-		way == "search" and " Then paste it in the addon's search box." or ""))
+	local sent = way == "auctionator"
+	if sent then
+		CraftQueue.SendToAuctionator()
+	end
+	local text, why = CraftQueue.NeedsText((way == "aux" or way == "tsm") and "search" or "list")
+	f.text = text or ""
+	for _, b in ipairs(f.ways) do
+		b:Look(b.way == way and "on" or nil, b.label, true)
+	end
+	local keys = IsMacClient and IsMacClient() and "Cmd-C" or "Ctrl-C"
+	f.say:SetText(not text and why or sent and Queue.status
+		or way == "aux" and ("Press %s, paste in aux's search box."):format(keys)
+		or way == "tsm" and ("Press %s, paste in TSM's search box."):format(keys)
+		or ("Press %s to copy."):format(keys) .. (C_AddOns.IsAddOnLoaded("WowAhFeed") and " WowAhFeed already has it." or ""))
 	f:Show()
-	f.box:SetText(text)
+	f.box:SetText(f.text)
 	f.box:SetFocus()
 	f.box:HighlightText()
 end
@@ -1009,17 +1192,17 @@ function ShowRoute()
 		f.empty:SetWidth(RIGHT_W - 24)
 		f.empty:SetJustifyH("LEFT")
 		f.empty:SetWordWrap(true)
-		f.empty:SetText("Nothing on it yet.\n\nClick Not learned above the recipes, pick one and click Add to route. Add as many as you like, then send them all to RestedXP.")
+		f.empty:SetText("Your route is empty.\n\nPick a recipe under Not learned, then click Add to route.")
 		f.send = Style.GoButton(f, RIGHT_W, 32)
 		f.send:SetPoint("BOTTOMLEFT", 0, 4)
 		f.send:SetScript("OnClick", function() Route.Send() end)
 		f.unsend = Style.NewButton(f, "Remove guide", 104, 32)
 		f.unsend:SetPoint("BOTTOMRIGHT", 0, 4)
 		f.unsend:SetScript("OnClick", function() Route.Unsend() end)
-		Tip(f.unsend, "Remove guide", "Takes your route out of RestedXP. The recipes stay on this list.")
+		Tip(f.unsend, "Remove guide", "From RestedXP. Your list stays.")
 	end
 	local has, n = Route.HasRestedXP(), #Route.List()
-	f.say:SetText(n > 0 and "Nearest first. Add more, then send them all." or "")
+	f.say:SetText(n > 0 and "Nearest first." or "")
 	f.empty:SetShown(n == 0)
 	f.unsend:SetShown(Route.Sent())
 	f.send:SetWidth(Route.Sent() and RIGHT_W - 104 - 4 or RIGHT_W)
@@ -1041,11 +1224,11 @@ function ShowQueue()
 end
 
 -- A list that opens under a button. choices are { key, words }; none is the words for no choice at all.
-local function Menu(button, choices, none, pick)
+local function Menu(button, choices, none, pick, width)
 	local menu = CreateFrame("Frame", nil, win)
 	menu:SetFrameStrata("HIGH")
 	menu:EnableMouse(true)
-	menu:SetSize(120, (#choices + (none and 1 or 0)) * 24 + 4)
+	menu:SetSize(width or 120, (#choices + (none and 1 or 0)) * 24 + 4)
 	menu:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", 0, -2)
 	Style.Pop(menu)
 	menu:Hide()
@@ -1054,7 +1237,7 @@ local function Menu(button, choices, none, pick)
 	for i = first, #choices do
 		local choice = choices[i]
 		local b = Style.Link(menu, choice and choice[2] or none)
-		b:SetSize(116, 24)
+		b:SetSize((width or 120) - 4, 24)
 		b:SetPoint("TOPLEFT", 2, -2 - (i - first) * 24)
 		b:SetScript("OnClick", function()
 			menu:Hide()
@@ -1108,7 +1291,7 @@ local function Build()
 	local theirs = Style.Link(win, "Blizzard's window")
 	theirs:SetPoint("TOPRIGHT", win, "TOPRIGHT", -28, -3)
 	theirs:SetScript("OnClick", function() ns.UseGame(true, picked and picked.learned and picked.id) end)
-	Tip(theirs, "Use Blizzard's window", "A CraftQueue button above it brings you back here.")
+	Tip(theirs, "Use Blizzard's window", "The CraftQueue button above it brings you back.")
 
 	win.look = Style.Link(win, "Look")
 	win.look:SetPoint("RIGHT", theirs, "LEFT", -8, 0)
@@ -1125,14 +1308,20 @@ local function Build()
 			on:SetAllPoints()
 		end
 	end
-	Tip(win.look, "Change the look", "The game's own style, Modern, or EllesmereUI's colours and font if you use it.")
+	Tip(win.look, "Change the look", "WoW Forever, Modern or EllesmereUI.")
 	for _, b in ipairs({ small, big, theirs, win.look }) do
 		Style.OnTitle(b)
 	end
 
 	win.tabs = {}
 	win.prof = Style.Text(win, Style.BIG, C.white)
+	win.link = Style.GoButton(win, 104, 24, Style.SMALL)
+	win.link:SetPoint("LEFT", win.prof, "RIGHT", 12, 0)
+	win.link:Look(nil, "Link in chat", true)
+	win.links = Menu(win.link, { { "recipe", "The picked recipe" }, { "prof", "All of it" } }, nil, LinkInChat, 176)
+	Tip(win.link, "Link in chat", "Links to one recipe work. Links to a whole profession often don't open for others.")
 	if C_AddOns.IsAddOnLoaded("Skillet") then
+		win.link:Hide() -- no room beside this
 		local b = Style.GoButton(win, 200, 24, Style.SMALL)
 		b:SetPoint("TOPRIGHT", win, "TOPRIGHT", -PAD, -33)
 		b:Look(nil, "Turn Skillet off and reload", true)
@@ -1172,13 +1361,13 @@ local function Build()
 		end)
 		win.shows[i] = b
 	end
-	Tip(win.shows[4], "Best crafts", "What you can make that sells for the most over its materials, best first.")
+	Tip(win.shows[4], "Best crafts", "Most profit first.")
 	win.source = Style.Text(win, Style.SMALL, C.muted)
 	win.source:SetPoint("TOPLEFT", PAD, -(TOP + 72))
 	win.reload = Style.Link(win, "Reload")
 	win.reload:SetPoint("TOPRIGHT", win, "TOPLEFT", PAD + LEFT_W, -(TOP + 66))
 	win.reload:SetScript("OnClick", function() ReloadUI() end)
-	Tip(win.reload, "Get the newest prices", "The game only reads your site's list when it loads.")
+	Tip(win.reload, "Get the newest prices", "Reloads your addons.")
 	win.canMake = Style.Check(win, "Can make", function(on)
 		ns.db.canMake = on or nil
 		DrawRecipes()
@@ -1190,7 +1379,7 @@ local function Build()
 	end)
 	win.skillUps:SetPoint("TOPLEFT", PAD + 108, -(TOP + 68))
 	-- In their place for recipes you haven't learned
-	win.skill = Style.Check(win, "Skill is enough", function(on)
+	win.skill = Style.Check(win, "Can learn now", function(on)
 		ns.db.skill = on or nil
 		win.recipes.offset = 0
 		DrawRecipes()
@@ -1203,7 +1392,7 @@ local function Build()
 		win.recipes.offset = 0
 		DrawRecipes()
 	end)
-	Tip(win.from, "Where it comes from", "Show only recipes from trainers, vendors, quests and so on.")
+	Tip(win.from, "Where it comes from", "Show one source only.")
 	win.sort = Style.Link(win, "Sort: name")
 	win.sort:SetWidth(88)
 	win.sort:SetPoint("TOPRIGHT", win, "TOPLEFT", PAD + LEFT_W, -(TOP + 66))
@@ -1212,7 +1401,7 @@ local function Build()
 		win.recipes.offset = 0
 		DrawRecipes()
 	end)
-	Tip(win.sort, "Change the order", "Profit and Cheapest skill-up put the best first and show the amount.")
+	Tip(win.sort, "Change the order", "Profit and Cheapest skill-up show amounts.")
 	win.recipes = List(win, LEFT_W, H - TOP - 96 - PAD, 24, MakeRecipeRow, FillRecipeRow)
 	win.recipes:SetPoint("TOPLEFT", PAD, -(TOP + 96))
 	win.none = Style.Text(win.recipes, Style.BODY, C.muted)
@@ -1241,7 +1430,7 @@ local function Build()
 	end)
 	art:SetScript("OnLeave", GameTooltip_Hide)
 	art:SetScript("OnClick", function()
-		LinkClick(picked and picked.link)
+		LinkClick(RecipeLink(picked))
 	end)
 	win.name = Text(art, Style.BIG, MID_X + 64, TOP + 12, MID_W - 76, C.white)
 	win.name:SetHeight(40)
@@ -1282,7 +1471,7 @@ local function Build()
 			ShowRoute() -- so it's plain that it went somewhere, and that more can follow
 		end
 	end)
-	Tip(win.toRoute, "Your recipe route", "Add as many recipes as you like. The route puts them in order, nearest first, and can go to RestedXP as a guide.")
+	Tip(win.toRoute, "Your recipe route", "A trip to get your recipes, nearest first. Can go to RestedXP.")
 	win.places = {}
 	for i = 1, PLACES do
 		win.places[i] = MakePlace()
@@ -1322,6 +1511,11 @@ local function Build()
 		ShowQueue()
 		Queue.Add(picked, Data.Craftable(picked.id))
 	end)
+	win.enchant = Style.GoButton(win, MID_W - 24, 32)
+	win.enchant:SetPoint("TOPLEFT", MID_X + 12, -low)
+	win.enchant:SetScript("OnClick", OnEnchantClick)
+	win.items = MakeItems(low)
+	Tip(win.enchant, "Enchant", "Yours: pick from the list. Someone else's: they put it in the bottom trade slot first.")
 	win.game = Style.NewButton(win, "Pick the item in Blizzard's window", MID_W - 24, 32)
 	win.game:SetPoint("TOPLEFT", MID_X + 12, -low)
 	win.game:SetScript("OnClick", function()
@@ -1341,7 +1535,7 @@ local function Build()
 	win.toQueue:SetScript("OnClick", function() ShowQueue() end)
 	win.route:SetScript("OnClick", function() ShowRoute() end)
 	Tip(win.toQueue, "Your queue", "What you're going to craft.")
-	Tip(win.route, "Your recipe route", "Recipes you want to fetch, in order. Pick them under Not learned.")
+	Tip(win.route, "Your recipe route", "Recipes to go and get, nearest first.")
 	win.clear = Style.Link(win, "Clear")
 	win.clear:SetPoint("TOPRIGHT", win, "TOPRIGHT", -PAD, -(TOP - 26))
 	win.clear:SetScript("OnClick", function()
@@ -1358,24 +1552,17 @@ local function Build()
 	win.empty:SetText("Nothing queued yet.")
 	win.shortHead = Head("STILL NEEDED", RIGHT_X, TOP + 300)
 	win.total = Style.Text(win, Style.SMALL, C.muted)
-	win.share = Style.Link(win, "Share")
-	win.share:SetPoint("TOPRIGHT", win, "TOPRIGHT", -PAD, -(TOP + 296))
-	local ways = { { "list", "Copy as a list" }, { "search", "Copy for aux or TSM" } }
-	if Queue.HasAuctionator() then
-		ways[3] = { "auctionator", "Send to Auctionator" }
-	end
-	win.shares = Menu(win.share, ways, nil, function(way)
-		if way == "auctionator" then
-			return CraftQueue.SendToAuctionator()
-		end
-		local text, why = CraftQueue.NeedsText(way)
-		if text then
-			ShowCopy(text, way)
+	win.share = Style.GoButton(win, 92, 22, Style.SMALL)
+	win.share:SetPoint("TOPRIGHT", win, "TOPRIGHT", -PAD, -(TOP + 294))
+	win.share:Look(nil, "Shopping list", true)
+	win.share:SetScript("OnClick", function()
+		if win.copy and win.copy:IsShown() then
+			win.copy:Hide()
 		else
-			Queue.Say(why)
+			ShowList("list")
 		end
 	end)
-	Tip(win.share, "Use this list somewhere else", "Copy it, or send it to another auction house addon.")
+	Tip(win.share, "Shopping list", "Copy it, or use it in your auction addon.")
 	win.total:SetPoint("RIGHT", win.share, "LEFT", -4, 0)
 	win.short = List(win, RIGHT_W, 24 * 5 + 4, 24, MakeShortRow, FillShortRow)
 	win.short:SetPoint("TOPLEFT", RIGHT_X, -(TOP + 320))
@@ -1453,6 +1640,7 @@ function ns.HideWindow()
 		if win.copy then
 			win.copy:Hide()
 		end
+		win.items:Hide()
 		if win.stops then
 			win.stops:Hide()
 		end

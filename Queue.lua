@@ -78,7 +78,7 @@ end
 
 function Queue.Remove(entry)
 	if run and run.entry == entry then
-		return Say("That one is being made. Move to stop it first.")
+		return Say("Being made now. Move to stop it.")
 	end
 	local i = IndexOf(entry)
 	if i then
@@ -110,7 +110,7 @@ function Queue.Add(r, count, first)
 	elseif not r.learned then
 		return Say("You haven't learned " .. r.name .. ".")
 	elseif not Data.Queueable(r.id) then
-		return Say("That needs an item picked each time, so it can't be queued.")
+		return Say(Data.IsEnchant(r.id) and "Enchants can't be queued." or "That needs an item picked, so it can't be queued.")
 	end
 	count = math.floor(tonumber(count) or 0)
 	if count < 1 then
@@ -206,13 +206,90 @@ end
 -- Why a batch stopped, in the game's own words if it gave any: Mooncloth away from a Moonwell, a full bag.
 local function Stopped(batch, otherwise)
 	if batch.why then
-		return Finish(("Couldn't make %s: %s Press Craft to try again."):format(batch.entry.name, batch.why))
+		return Finish(("Couldn't make %s: %s"):format(batch.entry.name, batch.why))
 	end
 	Finish(otherwise or "Stopped at " .. batch.entry.name .. ". Press Craft to go on.")
 end
+local enchant -- the one being put on: { id, name, theirs = on the item in the trade window }
 function Queue.OnGameError(text)
-	if run and type(text) == "string" and text ~= "" then
-		run.why = text:find("[%.!%?]$") and text or text .. "."
+	if (run or enchant) and type(text) == "string" and text ~= "" then
+		(run or enchant).why = text:find("[%.!%?]$") and text or text .. "."
+	end
+end
+
+-- The item the other player put in the trade window's bottom slot, the one that isn't traded.
+local function Slot()
+	return TRADE_ENCHANT_SLOT or 7
+end
+function Queue.TradeItem()
+	local name = TradeFrame and TradeFrame:IsShown() and GetTradeTargetItemInfo and GetTradeTargetItemInfo(Slot())
+	return name and name ~= "" and name or nil
+end
+
+-- The game asks first when the item is already enchanted, or would bind to you.
+local function GameAsks()
+	for _, which in ipairs({ "REPLACE_ENCHANT", "BIND_ENCHANT", "TRADE_REPLACE_ENCHANT", "TRADE_POTENTIAL_BIND_ENCHANT" }) do
+		if StaticPopup_Visible and StaticPopup_Visible(which) then
+			return true
+		end
+	end
+	return false
+end
+
+-- item: one of yours from Data.Targets. Started without one, as the game's own window does when none is picked, the game
+-- waits for a click on an item. For one in the trade window this does that click too. Only ever from a click.
+function Queue.Enchant(r, item)
+	if not r or run or Casting() then
+		return
+	elseif not ns.isOpen then
+		return Say("Open Enchanting first.")
+	elseif InCombatLockdown() then
+		return Say("Can't enchant in combat.")
+	end
+	if item and not (C_Item.DoesItemExist(item.at) and C_Item.GetItemGUID(item.at) == item.guid) then
+		return Say(item.name .. " has moved. Pick it again.")
+	end
+	local theirs = not item and Queue.TradeItem() or nil
+	local e = { id = r.id, name = r.name, theirs = theirs ~= nil }
+	enchant = e
+	if item then
+		C_TradeSkillUI.CraftEnchant(r.id, 1, nil, item.at)
+	else
+		C_TradeSkillUI.CraftRecipe(r.id, 1)
+	end
+	local asked = SpellIsTargeting()
+	if asked and theirs then
+		ClickTargetTradeButton(Slot())
+	end
+	local asking = SpellIsTargeting()
+	Log("enchant", r.id, r.name, theirs and "trade" or item and "list" or "own", "asked", asked, "still asking", asking)
+	if e ~= enchant then
+		return -- blocked, and OnBlocked has said so
+	elseif asking then
+		return Say(theirs and "Click their item in the trade window." or "Now click the item.")
+	end
+	Say("Enchanting " .. (theirs or item and item.name or "it") .. ".")
+	C_Timer.After(2, function()
+		if enchant == e and not e.began and not Casting() and not SpellIsTargeting() and not GameAsks() then
+			Log("enchant didn't start", e.why)
+			Say(e.why and "Couldn't enchant it: " .. e.why or "The enchant didn't start. Try again.")
+			enchant = nil
+		end
+	end)
+end
+
+local function OnEnchant(event)
+	if event == "UNIT_SPELLCAST_START" then
+		enchant.began, enchant.why, enchant.theirs = true, nil, enchant.theirs or Queue.TradeItem() ~= nil
+		return Say("Enchanting.")
+	end
+	local e = enchant
+	enchant = nil
+	Log("enchant", event, e.why)
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then
+		Say(e.name .. (e.theirs and " is ready. Now accept the trade." or " is on."))
+	else
+		Say(e.why and "Couldn't enchant it: " .. e.why or "The enchant failed.")
 	end
 end
 
@@ -229,7 +306,7 @@ function CQ.Go()
 	end
 	local n = math.min(entry.count, Data.Craftable(entry.id))
 	local batch = { entry = entry, left = n }
-	run, going = batch, true
+	run, going, enchant = batch, true, nil
 	-- Craft before touching the window: greying out the button that's being clicked ends the click, and the game then
 	-- blocks this (2.0.1).
 	C_TradeSkillUI.CraftRecipe(entry.id, n)
@@ -240,7 +317,7 @@ function CQ.Go()
 	Say(("Making %s, %d to go."):format(entry.name, n))
 	C_Timer.After(2, function()
 		if run == batch and not batch.began and not Casting() then
-			Stopped(batch, "The game didn't start " .. entry.name .. ". Its message says why.")
+			Stopped(batch, entry.name .. " didn't start. Try again.")
 		end
 	end)
 end
@@ -297,6 +374,9 @@ local function OnFailed(event)
 end
 
 function Queue.OnSpell(event, spell)
+	if enchant and spell == enchant.id then
+		return OnEnchant(event)
+	end
 	if not run or spell ~= run.entry.id then
 		return
 	elseif event == "UNIT_SPELLCAST_START" then
@@ -312,8 +392,11 @@ end
 -- The game stopped the addon from doing something.
 function Queue.OnBlocked(event, what)
 	Log(event, what, run and run.entry.name or "")
-	if run and not run.began then
-		Finish("The game blocked that click. Press Craft to try again.")
+	if enchant and not SpellIsTargeting() then -- still asking: the click on the item can be done by hand
+		enchant = nil
+		Say("The game blocked that. Try again, or use Blizzard's window.")
+	elseif run and not run.began then
+		Finish("The game blocked that. Try again.")
 	end
 end
 
@@ -422,7 +505,7 @@ end
 
 -- The list as text. "list": a line for each, "20 Silk Cloth". "search": what the auction house search box of aux and
 -- TradeSkillMaster takes, without what a vendor sells for less. Nil and why not if there's nothing to give.
-local WAIT = "The game is still looking up some names. Try again in a moment."
+local WAIT = "Still loading names. Try again in a moment."
 function CQ.NeedsText(kind)
 	local list = CQ.Needs()
 	if not list then

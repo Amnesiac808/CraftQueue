@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: CraftQueue
-## Notes: Queue up different recipes and craft them one after another. Also shows what you still need and where to get the recipes you haven't learned.
+## Notes: Queue recipes and craft them one after another. Shows what you still need and where to get new recipes.
 ## Author: amnesiac808
-## Version: 2.10.2
+## Version: 2.11.0
 ## X-License: MIT
 ## X-Curse-Project-ID: 1912243
 ## X-Wago-ID: kNMWWqKz

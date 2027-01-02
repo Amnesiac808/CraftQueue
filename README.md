@@ -30,6 +30,10 @@ The search box finds recipes by name or by material. Click Look at the top of th
 
 Open a profession and CraftQueue comes up. If you want the game's own window, click Blizzard's window at the top right. A CraftQueue button above it brings you back.
 
+Click Link in chat, beside the profession's name, to link the recipe you've picked or the whole profession. If the chat box isn't open, press Enter and the link goes in.
+
+On Forever the link to a whole profession often doesn't open for other players, so a single recipe is the safer one to send. The whole-profession link holds no recipes: the game has to fetch them when someone clicks it, and often doesn't. That happens without addons as well.
+
 Drag the top of the window to move it, and use - and + to change its size. If you'd rather press a key than click Craft, set one under Key Bindings > AddOns > CraftQueue.
 
 ## Other addons
@@ -38,7 +42,7 @@ CraftQueue works without any other addon, and uses these if you have them:
 
 - AuctionMaster, TradeSkillMaster, Auctionator or Materialist for prices. If you have more than one, it asks them in that order. Without any of them it still knows what vendors charge for common materials and what they pay for what you make, but it has no auction house prices.
 - RestedXP for following your recipe route.
-- Auctionator for shopping. It can take the list of what you still need. You can also copy that list for aux or TradeSkillMaster.
+- Auctionator, aux or TradeSkillMaster for shopping. Auctionator gets your shopping list by itself when you open the auction house. For the other two, click Shopping list above what you still need and paste the text into their search box. You can copy the list as plain text there too.
 - EllesmereUI for its colours and font. If its Blizzard Skins+ is on, it draws the window too.
 
 Skillet replaces the same window, so only one of them should be on. If you have both, CraftQueue offers to turn Skillet off.
@@ -52,7 +56,7 @@ Skillet replaces the same window, so only one of them should be on. If you have 
 ## Known limits
 
 - The game wants a click or a key press for each recipe in the queue, so CraftQueue can't run through the whole list by itself. One click does make every copy of the same recipe.
-- You have to pick the item each time you enchant something, so enchants can't be queued. A button opens them in the game's own window. Oils, wands, rods and other things an enchanter makes can be queued.
+- You have to pick the item each time you enchant something, so enchants can't be queued. Click Enchant an item and choose from the list of what you're wearing and carrying. To enchant someone else's, have them put it in the bottom slot of the trade window first. Oils, wands, rods and other things an enchanter makes can be queued.
 - Your materials have to be in your bags. CraftQueue shows what's in your bank, but the game won't craft from it.
 - The places recipes come from are in English only.
 - The list has gaps for recipes and quests that are new to WoW Forever, and about 20 recipes have no arrow. Most of those are random world drops or belong to the other faction.

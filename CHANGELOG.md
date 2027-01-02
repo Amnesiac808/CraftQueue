@@ -1,3 +1,15 @@
+## 2.11.0
+
+- You can now enchant from CraftQueue. Click Enchant an item to choose from a list of your gear that can take it. For someone else's, they put the item in the bottom slot of the trade window and you click Enchant their item.
+- New Link in chat button beside the profession's name. It links the recipe you've picked or the whole profession.
+- If you click a link to someone's profession and the game doesn't open it, CraftQueue tells you.
+- Share is now a button called Shopping list. One click shows the list, ready to copy as text or for aux or TradeSkillMaster.
+- Auctionator gets your shopping list by itself when you open the auction house.
+- Fixed: opening someone else's profession from a link could take recipes they know off your route.
+- Fixed: after switching to Blizzard's window, text could overlap and a line from another addon could run across the screen.
+- Shorter, clearer messages and tooltips.
+- Shift-clicking a recipe now gives the same link as the game's own window.
+
 ## 2.10.2
 
 The first version on CurseForge and Wago. Nothing in the addon works differently from 2.10.1.

@@ -48,6 +48,22 @@ local function FitGame()
 	end
 end
 
+-- Everything else in that window that was measured while it was tiny: the recipe's name and text, and what other addons
+-- add to it (AuctionMaster's tab came out as a line across the screen). Setting the search to what it already is makes
+-- the game fill its window again, by itself, and the other addons follow. Opening a recipe alone doesn't refill the list.
+local function LayOutGame(recipe)
+	if not ns.isOpen or theirScale or C_TradeSkillUI.IsDataSourceChanging() then
+		return
+	end
+	local text = C_TradeSkillUI.GetRecipeItemNameFilter()
+	C_TradeSkillUI.SetRecipeItemNameFilter(text ~= "" and text or nil)
+	if recipe then
+		C_TradeSkillUI.OpenRecipe(recipe)
+	end
+	FitGame()
+end
+
+local openNext -- the recipe to open in the game's window once it's back at its own size
 local function ShowGame()
 	local f = ProfessionsFrame
 	if not f or not theirScale or InTheWay(f) then
@@ -57,7 +73,10 @@ local function ShowGame()
 	f:SetAlpha(1)
 	theirScale = nil
 	FitGame()
-	C_Timer.After(0, FitGame) -- and once it's drawn at its own size
+	local recipe = openNext
+	openNext = nil
+	C_Timer.After(0, function() LayOutGame(recipe) end) -- once it's drawn at its own size
+	C_Timer.After(0.3, LayOutGame) -- and again, for anything that came in between
 end
 
 -- Called a few times a second while a profession is open, and whenever something changes.
@@ -77,16 +96,13 @@ local function Sync()
 end
 ns.Sync = Sync
 
--- The recipe is opened again in the game's window: its buttons were sized while it was tiny, and that puts them right.
+-- recipe: the one to show there.
 function ns.UseGame(always, recipe)
-	db.useGame, forNow = always or db.useGame, not always
+	db.useGame, forNow, openNext = always or db.useGame, not always, recipe
 	Sync()
-	if recipe and ns.isOpen then
-		C_TradeSkillUI.OpenRecipe(recipe)
-	end
 end
 function ns.UseOurs()
-	db.useGame, forNow = nil, false
+	db.useGame, forNow, openNext = nil, false, nil
 	Sync()
 end
 
@@ -115,7 +131,7 @@ local function ReadSoon()
 	waiting = true
 	C_Timer.After(0.1, function()
 		waiting = false
-		if not ns.isOpen then
+		if not ns.isOpen or Data.NotYours() then -- someone else's list mustn't pass for yours
 			return
 		end
 		if Data.Read() then
@@ -185,6 +201,7 @@ frame:SetScript("OnEvent", function(_, event, a, b, c)
 			"TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED",
 			"NEW_RECIPE_LEARNED", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "MERCHANT_SHOW", "PLAYER_REGEN_ENABLED",
 			"ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "UI_ERROR_MESSAGE", "PLAYER_LOGIN", "TAXIMAP_OPENED",
+			"AUCTION_HOUSE_SHOW", "TRADE_SHOW", "TRADE_CLOSED", "TRADE_UPDATE", "TRADE_TARGET_ITEM_CHANGED",
 		}) do
 			frame:RegisterEvent(e)
 		end
@@ -232,6 +249,15 @@ frame:SetScript("OnEvent", function(_, event, a, b, c)
 		end
 	elseif event == "UI_ERROR_MESSAGE" then -- its number, its text
 		Queue.OnGameError(b)
+	elseif event == "AUCTION_HOUSE_SHOW" then
+		local list = Queue.HasAuctionator() and CraftQueue.Needs()
+		if list and #list > 0 then
+			CraftQueue.SendToAuctionator() -- its own shopping list, up to date for this visit
+		end
+	elseif event == "TRADE_SHOW" or event == "TRADE_CLOSED" or event == "TRADE_UPDATE" or event == "TRADE_TARGET_ITEM_CHANGED" then
+		if ns.isOpen then
+			RefreshSoon() -- the Enchant button says whose item it is
+		end
 	elseif event == "MERCHANT_SHOW" then
 		Money.ReadMerchant()
 	else -- a spell cast: unit, cast GUID, spell
@@ -247,10 +273,10 @@ SlashCmdList.CRAFTQUEUE = function(msg)
 		db.pos, db.size, db.useGame, forNow = nil, nil, nil, false
 		ns.Place()
 		Sync()
-		print("CraftQueue: the window is back in its place and size.")
+		print("CraftQueue: window reset.")
 	elseif msg == "forever" or msg == "modern" or msg == "ellesmere" then
 		ns.SetLook(msg)
 	else
-		print("CraftQueue: open a profession to see the window. /cq reset puts its place and size back. /cq forever, modern or ellesmere changes its look.")
+		print("CraftQueue: open a profession to start. /cq reset resets the window. /cq forever, modern or ellesmere changes the look.")
 	end
 end
