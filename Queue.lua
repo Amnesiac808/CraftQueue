@@ -126,6 +126,24 @@ function Queue.Add(r, count, first)
 	Say(("Added %d x %s."):format(count, r.name))
 end
 
+-- How many of a recipe are in the list.
+function Queue.Queued(id)
+	local n = 0
+	for _, e in ipairs(mine.queue) do
+		n = n + (e.id == id and e.count or 0)
+	end
+	return n
+end
+
+-- How many more the bags allow than are in the list already: what Add all adds. None while it's being made, as the bags
+-- catch up a moment after the list.
+function Queue.Spare(id)
+	if run and run.entry.id == id then
+		return 0
+	end
+	return math.max(Data.Craftable(id) - Queue.Queued(id), 0)
+end
+
 -- Goes through the list in order with what's in your bags. can[entry] is how many of it could be made by then, and
 -- short is what the whole list still lacks: { { id, n } }. Things made higher up count for those below.
 function Queue.Plan()
@@ -337,16 +355,29 @@ local function AskForNext()
 	end)
 end
 
-local function OnMade()
-	local entry = run.entry
+local function TakeOne(entry)
 	entry.count = entry.count - 1
-	run.left = run.left - 1
-	if entry.count <= 0 then
-		local i = IndexOf(entry)
-		if i then
-			table.remove(mine.queue, i)
+	local i = entry.count <= 0 and IndexOf(entry)
+	if i then
+		table.remove(mine.queue, i)
+	end
+end
+
+-- Something in the list was made without the Craft button, as in Blizzard's window.
+local function OnMadeElsewhere(spell)
+	for _, e in ipairs(mine.queue) do
+		if e.id == spell then
+			TakeOne(e)
+			Log("made elsewhere", e.name, "left", e.count)
+			return Say(run and Queue.status or e.count > 0 and ("%s, %d to go."):format(e.name, e.count) or e.name .. " done.")
 		end
 	end
+end
+
+local function OnMade()
+	local entry = run.entry
+	TakeOne(entry)
+	run.left = run.left - 1
 	if run.left > 0 then
 		return Say(("Making %s, %d to go."):format(entry.name, run.left))
 	end
@@ -378,7 +409,9 @@ function Queue.OnSpell(event, spell)
 		return OnEnchant(event)
 	end
 	if not run or spell ~= run.entry.id then
-		return
+		if event == "UNIT_SPELLCAST_SUCCEEDED" then
+			OnMadeElsewhere(spell)
+		end
 	elseif event == "UNIT_SPELLCAST_START" then
 		run.began, run.why = true, nil
 	elseif event == "UNIT_SPELLCAST_SUCCEEDED" then

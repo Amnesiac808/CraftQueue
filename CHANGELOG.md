@@ -1,3 +1,8 @@
+## 2.11.1
+
+- Fixed: Add all added recipes that were already queued a second time, so some stayed in the queue and on your shopping list after you'd made them.
+- Anything you make in Blizzard's window now comes off the queue too.
+
 ## 2.11.0
 
 - You can now enchant from CraftQueue. Click Enchant an item to choose from a list of your gear that can take it. For someone else's, they put the item in the bottom slot of the trade window and you click Enchant their item.

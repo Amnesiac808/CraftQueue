@@ -787,12 +787,13 @@ local function DrawPicked()
 		end
 	end
 	local add = r ~= nil and r.learned and queueable or false
-	local can = add and Data.Craftable(r.id) or 0
+	local can = add and Queue.Spare(r.id) or 0
+	local queued = add and Queue.Queued(r.id) or 0
 	for _, part in ipairs({ win.count, win.less, win.more, win.add, win.addAll }) do
 		part:SetShown(add)
 	end
 	win.add:Look("quiet", "Add to queue", add)
-	win.addAll:Look(nil, can > 0 and "Add all (" .. can .. ")" or "Add all", can > 0)
+	win.addAll:Look(nil, can > 0 and "Add all (" .. can .. ")" or queued > 0 and "Queued (" .. queued .. ")" or "Add all", can > 0)
 	local enchant = r ~= nil and r.learned and Data.IsEnchant(r.id) or false
 	win.enchant:SetShown(enchant)
 	if enchant then
@@ -1509,7 +1510,7 @@ local function Build()
 	win.addAll:SetScript("OnClick", function()
 		Data.Forget()
 		ShowQueue()
-		Queue.Add(picked, Data.Craftable(picked.id))
+		Queue.Add(picked, Queue.Spare(picked.id))
 	end)
 	win.enchant = Style.GoButton(win, MID_W - 24, 32)
 	win.enchant:SetPoint("TOPLEFT", MID_X + 12, -low)
